@@ -185,7 +185,11 @@ func NewConnection(ctx context.Context, cfg ClientConfig) (*ConnectionManager, e
 		cancelCtx: cancel,
 		done:      make(chan struct{}),
 	}
-	errChan := make(chan error)
+	// Buffered so that the errorHandler's send never blocks: the mainLoop may
+	// be busy inside the user's OnConnectionUp callback when the connection
+	// drops, and a blocking send here would freeze the paho error path (and
+	// with it the reconnect) until that callback returns.
+	errChan := make(chan error, 1)
 
 	go func() {
 		defer close(c.done)
