@@ -551,18 +551,27 @@ func (c *Client) close() {
 // causes the client's Stop channel to be closed (if it hasn't already been)
 // which results in the other client goroutines terminating.
 // It also closes the client network connection.
+//
+// OnClientError MUST be notified before waiting on the workers: a worker can
+// be blocked indefinitely inside a user-provided message handler
+// (routePublishPackets runs handlers synchronously), and gating the
+// notification on workers.Wait() then suppresses the error forever. With
+// autopaho that meant the ConnectionManager never observed the connection
+// loss: it kept handing out the stale client (whose socket close() already
+// closed), AwaitConnection kept reporting the connection as up, every write
+// failed with net.ErrClosed, and no reconnect was ever attempted.
 func (c *Client) error(e error) {
 	c.debug.Println("error called:", e)
 	c.close()
-	c.workers.Wait()
 	go c.OnClientError(e)
+	c.workers.Wait()
 }
 
 func (c *Client) serverDisconnect(d *Disconnect) {
 	c.close()
-	c.workers.Wait()
 	c.debug.Println("calling OnServerDisconnect")
 	go c.OnServerDisconnect(d)
+	c.workers.Wait()
 }
 
 // Authenticate is used to initiate a reauthentication of credentials with the
